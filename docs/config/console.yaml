@@ -275,6 +275,9 @@ serde:
     # enabled: false
     # AWS region that hosts the registry. Required when enabled.
     # region: us-east-1
+    # Optional IAM role to assume for AWS Glue calls, for example when the
+    # registry lives in another AWS account.
+    # roleArn:
     # Optional custom endpoint, useful for testing against a local mock.
     # endpoint:
     # How long resolved schemas are kept in memory before they are fetched again.
