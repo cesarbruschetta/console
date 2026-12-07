@@ -62,7 +62,7 @@ func newSchemaContextTestService(t *testing.T, registryURL string) *Service {
 	})
 	require.NoError(t, err)
 
-	svc, err := NewService(nil, nil, cachedClient, nil, config.Cbor{})
+	svc, err := NewService(nil, nil, cachedClient, nil, nil, config.Cbor{})
 	require.NoError(t, err)
 	return svc
 }

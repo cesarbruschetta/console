@@ -23,6 +23,9 @@ import (
 //
 // No registry name is configured because schemas are resolved by the schema
 // version id embedded in each record, which is unique across all registries.
+//
+// If the registry lives in another AWS account, set RoleARN to have the default
+// chain credentials assume a role that can read it.
 type GlueSchemaRegistry struct {
 	Enabled bool `yaml:"enabled"`
 
@@ -33,6 +36,11 @@ type GlueSchemaRegistry struct {
 	// Endpoint optionally overrides the resolved Glue API endpoint. This is
 	// mostly useful for testing against a Glue-compatible mock.
 	Endpoint string `yaml:"endpoint"`
+
+	// RoleARN optionally names an IAM role to assume for Glue API calls. The
+	// role is assumed with the credentials of the default chain, and its
+	// temporary credentials are refreshed automatically.
+	RoleARN string `yaml:"roleArn"`
 
 	// CacheTTL is how long a resolved schema is cached before it is fetched
 	// from the Glue API again. Schema versions in Glue are immutable, so this

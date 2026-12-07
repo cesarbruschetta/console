@@ -11,9 +11,13 @@ package glue
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 
@@ -259,6 +263,86 @@ func TestNewClient(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			client, err := NewClient(t.Context(), tt.cfg, testLogger())
 			tt.validationFunc(t, client, err)
+		})
+	}
+}
+
+func TestNewClient_RoleARN(t *testing.T) {
+	const roleARN = "arn:aws:iam::123456789012:role/glue-reader"
+
+	tests := []struct {
+		name              string
+		roleARN           string
+		expectedAccessKey string
+		expectedAssumed   []string
+	}{
+		{
+			name:              "uses the default chain credentials without a role",
+			expectedAccessKey: "BASEKEY",
+		},
+		{
+			name:              "uses the assumed role credentials",
+			roleARN:           roleARN,
+			expectedAccessKey: "ASSUMEDKEY",
+			expectedAssumed:   []string{roleARN},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var (
+				assumed           []string
+				glueAuthorization string
+			)
+
+			// A single fake endpoint serving both STS and Glue.
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("X-Amz-Target") == "AWSGlue.GetSchemaVersion" {
+					glueAuthorization = r.Header.Get("Authorization")
+					w.Header().Set("Content-Type", "application/x-amz-json-1.1")
+					_ = json.NewEncoder(w).Encode(map[string]string{
+						"DataFormat":       "AVRO",
+						"SchemaDefinition": testAvroSchema,
+					})
+					return
+				}
+
+				assumed = append(assumed, r.FormValue("RoleArn"))
+				w.Header().Set("Content-Type", "text/xml")
+				_, _ = io.WriteString(w, `<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
+  <AssumeRoleResult>
+    <Credentials>
+      <AccessKeyId>ASSUMEDKEY</AccessKeyId>
+      <SecretAccessKey>secret</SecretAccessKey>
+      <SessionToken>token</SessionToken>
+      <Expiration>2099-01-01T00:00:00Z</Expiration>
+    </Credentials>
+  </AssumeRoleResult>
+</AssumeRoleResponse>`)
+			}))
+			defer server.Close()
+
+			// Isolate the default credential chain from the developer machine.
+			t.Setenv("AWS_ACCESS_KEY_ID", "BASEKEY")
+			t.Setenv("AWS_SECRET_ACCESS_KEY", "secret")
+			t.Setenv("AWS_SESSION_TOKEN", "")
+			t.Setenv("AWS_PROFILE", "")
+			t.Setenv("AWS_CONFIG_FILE", os.DevNull)
+			t.Setenv("AWS_SHARED_CREDENTIALS_FILE", os.DevNull)
+			t.Setenv("AWS_ENDPOINT_URL_STS", server.URL)
+
+			cfg := testConfig()
+			cfg.Endpoint = server.URL
+			cfg.RoleARN = test.roleARN
+
+			client, err := NewClient(t.Context(), cfg, testLogger())
+			require.NoError(t, err)
+
+			_, err = client.AvroSchemaByVersionID(t.Context(), "version-id")
+			require.NoError(t, err)
+
+			assert.Equal(t, test.expectedAssumed, assumed)
+			assert.Contains(t, glueAuthorization, "Credential="+test.expectedAccessKey+"/")
 		})
 	}
 }

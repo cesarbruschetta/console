@@ -22,8 +22,10 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/glue"
 	gluetypes "github.com/aws/aws-sdk-go-v2/service/glue/types"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/twmb/avro"
 	"github.com/twmb/go-cache/cache"
 
@@ -47,7 +49,8 @@ type Client struct {
 }
 
 // NewClient creates a new AWS Glue Schema Registry client. Credentials are
-// resolved through the default AWS credential chain.
+// resolved through the default AWS credential chain and, if a role ARN is
+// configured, used to assume that role.
 func NewClient(ctx context.Context, cfg config.GlueSchemaRegistry, logger *slog.Logger) (*Client, error) {
 	if !cfg.Enabled {
 		return nil, errors.New("AWS Glue Schema Registry is not enabled")
@@ -63,6 +66,14 @@ func NewClient(ctx context.Context, cfg config.GlueSchemaRegistry, logger *slog.
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to load AWS config: %w", err)
+	}
+
+	if cfg.RoleARN != "" {
+		provider := stscreds.NewAssumeRoleProvider(sts.NewFromConfig(awsCfg), cfg.RoleARN,
+			func(o *stscreds.AssumeRoleOptions) {
+				o.RoleSessionName = "redpanda-console"
+			})
+		awsCfg.Credentials = aws.NewCredentialsCache(provider)
 	}
 
 	var apiOpts []func(*glue.Options)
